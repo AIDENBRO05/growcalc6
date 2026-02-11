@@ -3,7 +3,7 @@ import pandas as pd
 import math
 
 # --- CONFIG & STYLING ---
-st.set_page_config(page_title="GrowMaster Pro v10", page_icon="🌿", layout="centered")
+st.set_page_config(page_title="GrowMaster Pro v9", page_icon="🌿", layout="centered")
 st.markdown("""
     <style>
     .stApp { background-color: #0e1117; color: #e0e0e0; }
@@ -25,7 +25,7 @@ if 'devices' not in st.session_state:
         {"name": "Clip Fans", "watts": 30, "phase": "Both", "veg_h": 24.0, "flo_h": 24.0, "duty": 100}
     ]
 
-# --- DATABASES ---
+# --- DATA ---
 PRESETS = {
     "LED Light": 480, "Inline Fan 4in": 30, "Inline Fan 6in": 60,
     "Humidifier": 40, "Dehumidifier (Sm)": 280, "Dehumidifier (Lg)": 600,
@@ -45,44 +45,18 @@ TENT_DB = {
     "Custom": (0, 0, 0)
 }
 
-LIGHT_DB = {
-    "100W (Quantum Board)": 100,
-    "240W (Quantum Board)": 240,
-    "300W (Bar Style)": 300,
-    "480W (Bar Style)": 480,
-    "650W (Commercial Bar)": 650,
-    "720W (Commercial Bar)": 720,
-    "1000W (CO2 Spec)": 1000,
-    "Custom": 0
-}
-
-POT_DB = {
-    "1 Gallon (Nursery)": 1.0,
-    "2 Gallon (Coco Auto)": 2.0,
-    "3 Gallon (Fabric Standard)": 3.0,
-    "5 Gallon (Soil Standard)": 5.0,
-    "7 Gallon (Large)": 7.0,
-    "10 Gallon (Living Soil)": 10.0,
-    "Custom": 0
-}
-
 # --- TABS ---
 t_yield, t_energy, t_rosin, t_plan = st.tabs(["📊 Yield", "⚡ Energy", "🍯 Rosin", "🎯 Plan"])
 
 # ==========================================
-# TAB 1: YIELD (REALITY CHECK)
+# TAB 1: YIELD (STACKED BONUSES)
 # ==========================================
 with t_yield:
-    st.caption("Yield Engine with Physical Boundary Logic")
+    st.caption("Yield Engine: Base + Technique Bonuses")
     
     c1, c2 = st.columns(2)
     with c1:
-        # Light Select
-        l_name = st.selectbox("Grow Light", list(LIGHT_DB.keys()), index=3)
-        if l_name == "Custom": watts = st.number_input("Custom Watts", 480)
-        else: watts = LIGHT_DB[l_name]
-        
-        # Tent Select
+        watts = st.number_input("Light True Watts (W)", value=480, step=50)
         t_name = st.selectbox("Tent Size", list(TENT_DB.keys()), index=5)
         if t_name == "Custom":
             t_w = st.number_input("Width (ft)", 4.0)
@@ -90,81 +64,95 @@ with t_yield:
             t_h = st.number_input("Height (ft)", 6.5)
         else:
             t_w, t_d, t_h = TENT_DB[t_name]
-            # st.caption(f"Dims: {t_w}'W x {t_d}'D x {t_h}'H")
+            st.caption(f"Dims: {t_w}'W x {t_d}'D x {t_h}'H")
             
     with c2:
-        plants = st.number_input("Plant Count", value=4, min_value=1)
-        
-        # Pot Select
-        p_name = st.selectbox("Pot Size", list(POT_DB.keys()), index=3)
-        if p_name == "Custom": pots = st.number_input("Custom Gallons", 5.0)
-        else: pots = POT_DB[p_name]
+        plants = st.number_input("Plant Count", value=4)
+        pots = st.number_input("Pot Size (Gal)", value=5.0)
 
-    # --- REALITY CHECK ENGINE ---
-    area_sqft = t_w * t_d
+    # Technique Toggles
+    st.write("**Technique Modifiers:**")
+    col_a, col_b = st.columns(2)
+    is_auto = col_a.checkbox("Autoflower", value=False, help="Faster finish, slightly lower max yield per plant.")
+    is_hydro = col_a.checkbox("Hydro/DWC", help="+20% Root Efficiency")
+    is_co2 = col_b.checkbox("CO2 Injection", help="+25% Photosynthesis Limit")
+    is_scrog = col_b.checkbox("SCROG Net", help="+15% Canopy Efficiency")
+
+    # --- NEW YIELD FORMULA ---
+    # We calculate the "Efficiency Rate" (g/watt) based on incidentals
     
-    # Approx diameter of fabric pot in feet (1gal ~ 0.5ft, 5gal ~ 1ft, 10gal ~ 1.3ft)
-    # Formula: sqrt(gallons) * 0.45 approx width in feet
-    pot_width_ft = math.sqrt(pots) * 0.45
-    pot_area_sqft = (pot_width_ft ** 2) * 1.2 # Box buffer
-    total_pot_footprint = pot_area_sqft * plants
+    # 1. Base Efficiency (Standard LED, Soil, Photo)
+    base_eff = 1.2 
     
-    # 1. Check if pots fit on floor
-    pots_fit = True
-    if total_pot_footprint > area_sqft:
-        st.error(f"🚨 PHYSICAL ERROR: {plants} x {pots}gal pots will not fit on the floor of a {t_name} tent.")
-        pots_fit = False
+    # 2. Additive Bonuses
+    bonus_co2 = 0.35 if is_co2 else 0.0
+    bonus_hydro = 0.25 if is_hydro else 0.0
+    bonus_scrog = 0.20 if is_scrog else 0.0
     
-    # 2. Check crowding (Canopy)
-    # Assume a plant needs 2x its pot width for canopy
-    plant_canopy_sqft = (pot_width_ft * 2.5) ** 2 
-    total_canopy_needed = plant_canopy_sqft * plants
-    is_crowded = False
-    if total_canopy_needed > area_sqft * 1.5: # Allow some overlap
-        st.warning(f"⚠️ CROWDING WARNING: {plants} plants in this tent will be extremely crowded. Risk of mold/mildew.")
-        is_crowded = True
+    # Genetics Modifier
+    # Autos are faster but often yield slightly less per day of light in total mass max
+    genetics_mod = 0.90 if is_auto else 1.0 
+    
+    total_eff = (base_eff + bonus_co2 + bonus_hydro + bonus_scrog) * genetics_mod
+    
+    # 3. Calculate Potentials
+    potential_yield = watts * total_eff
+    
+    # 4. Apply Physical Limits (The "Reality Check")
+    area = t_w * t_d
+    
+    # Limit A: Space Saturation (Can't fit infinite weed in 4x4)
+    # CO2 and Scrog allow you to pack more into the same space
+    density_cap = 60.0 # g/sqft base
+    if is_co2: density_cap += 15
+    if is_scrog: density_cap += 10
+    limit_space = area * density_cap
+    
+    # Limit B: Root Mass (Can't grow tree in shot glass)
+    # Hydro roots are worth 1.5x soil roots
+    root_val = 1.5 if is_hydro else 1.0
+    plant_cap = 450 if is_auto else 1200
+    limit_root = min(40 + (pots * 45 * root_val), plant_cap) * plants
+    
+    # Limit C: Height
+    usable_h = max(1, t_h - 2.5)
+    limit_height = (usable_h * 125) * (area / 4) # approx 125g per vertical ft per 4sqft
 
-    # --- YIELD CALCULATION (If fits) ---
-    if pots_fit:
-        with st.expander("🧬 Advanced Modifiers", expanded=False):
-            col_a, col_b = st.columns(2)
-            is_auto = col_a.checkbox("Autoflower", value=False)
-            is_hydro = col_a.checkbox("Hydro/DWC")
-            is_co2 = col_b.checkbox("CO2 Injection")
-            is_scrog = col_b.checkbox("SCROG Net")
+    # Final Yield
+    final_yield = min(potential_yield, limit_space, limit_root, limit_height)
+    st.session_state.yield_g = final_yield 
 
-        # 1. Light Limit
-        lim_light = watts * 2.2 * (1.25 if is_co2 else 1.0)
+    st.divider()
+    
+    # Visual Breakdown of the Formula
+    st.subheader("Yield Formula Breakdown")
+    col_res1, col_res2 = st.columns(2)
+    
+    base_g = watts * 1.2 * genetics_mod
+    add_co2_g = (watts * 0.35 * genetics_mod) if is_co2 else 0
+    add_hydro_g = (watts * 0.25 * genetics_mod) if is_hydro else 0
+    add_scrog_g = (watts * 0.20 * genetics_mod) if is_scrog else 0
+    
+    # Adjust proportionally if we hit a limit
+    scaling = final_yield / potential_yield
+    
+    df_chart = pd.DataFrame({
+        "Source": ["Base Wattage", "CO2 Bonus", "Hydro Bonus", "Scrog Bonus"],
+        "Grams": [base_g * scaling, add_co2_g * scaling, add_hydro_g * scaling, add_scrog_g * scaling]
+    })
+    
+    col_res1.metric("Predicted Yield", f"{final_yield:.0f} g", f"{final_yield/28.35:.1f} oz")
+    col_res1.caption(f"Effective Efficiency: {final_yield/watts:.2f} g/w")
+    
+    with col_res2:
+        st.bar_chart(df_chart, x="Source", y="Grams", color="#00E676")
         
-        # 2. Space Limit
-        lim_space = area_sqft * 65.0 * (1.15 if is_scrog else 1.0)
-        
-        # 3. Root Limit
-        root_eff = 1.5 if is_hydro else 1.0
-        plant_cap = 450 if is_auto else 1200
-        lim_root = min(40 + (pots * 45 * root_eff), plant_cap) * plants
-        
-        # 4. Height Limit
-        usable_h = max(1, t_h - 2.5)
-        lim_height = (usable_h * 125) * (area_sqft / 4)
-
-        final_yield = min(lim_light, lim_space, lim_root, lim_height)
-        st.session_state.yield_g = final_yield 
-
-        if is_crowded: final_yield *= 0.85 # Penalty for overcrowding
-
-        st.divider()
-        m1, m2 = st.columns(2)
-        m1.metric("Predicted Yield", f"{final_yield:.0f} g", f"{final_yield/28.35:.1f} oz")
-        m2.metric("Efficiency", f"{final_yield/watts:.2f} g/w")
-        
-        st.bar_chart(pd.DataFrame({
-            "Limit Factor": ["Light Power", "Floor Area", "Root Mass", "Vert Height"],
-            "Max Grams": [lim_light, lim_space, lim_root, lim_height]
-        }), x="Limit Factor", y="Max Grams", color="#00E676")
+    if final_yield == limit_space: st.warning("⚠️ Limiting Factor: TENT SIZE")
+    elif final_yield == limit_root: st.warning("⚠️ Limiting Factor: ROOT MASS (Pot Size/Count)")
+    elif final_yield == limit_height: st.warning("⚠️ Limiting Factor: VERTICAL HEIGHT")
 
 # ==========================================
-# TAB 2: ENERGY (UNCHANGED LOGIC)
+# TAB 2: ENERGY (UNCHANGED)
 # ==========================================
 with t_energy:
     st.caption("Granular Power Calculator")
@@ -214,35 +202,43 @@ with t_energy:
     c3.metric("Total", f"${cycle_cost:.0f}")
 
 # ==========================================
-# TAB 3: ROSIN (CLEAN)
+# TAB 3: ROSIN (UI CLEANUP)
 # ==========================================
 with t_rosin:
     st.caption("Solventless Extraction")
     in_g = st.number_input("Flower Input (g)", value=float(st.session_state.get('yield_g', 100)))
-    method = st.radio("Method", ["Flower Rosin (Squish)", "Hash Rosin (Wash)"])
+    
+    # Clean UI as requested
+    method = st.radio("Extraction Method", ["Flower Rosin", "Live Hash Rosin"])
     
     st.divider()
-    if method == "Flower Rosin (Squish)":
-        ret = st.slider("Return %", 10, 35, 25)
+    if method == "Flower Rosin":
+        ret = st.slider("Expected Return %", 10, 35, 25)
         out = in_g * (ret/100)
         st.metric("Flower Rosin Output", f"{out:.1f} g")
+        st.caption("Assumption: Cured Flower pressed at 180-200°F")
     else:
         c_w, c_p = st.columns(2)
-        wash = c_w.slider("Wash Yield %", 1.0, 10.0, 4.0)
-        press = c_p.slider("Press Yield %", 50, 90, 80)
+        wash = c_w.slider("Wash Yield %", 1.0, 10.0, 4.0, help="Biomass to Hash")
+        press = c_p.slider("Press Yield %", 50, 90, 80, help="Hash to Rosin")
+        
         hash_g = in_g * (wash/100)
         rosin_g = hash_g * (press/100)
+        
         c_w.metric("Bubble Hash", f"{hash_g:.1f} g")
         c_p.metric("Live Rosin", f"{rosin_g:.1f} g")
+        st.caption("Assumption: Fresh Frozen (WPFF) washed, freeze dried, pressed.")
 
 # ==========================================
 # TAB 4: PLAN (MAX DETAIL)
 # ==========================================
 with t_plan:
     st.caption("Detailed Grow Recipes")
+    
     target_oz = st.number_input("Target Harvest (oz)", value=5.0)
     target_g = target_oz * 28.35
     
+    # Requirements
     req_watts = target_g / 1.5
     req_sqft = target_g / 45.0
     
@@ -252,51 +248,61 @@ with t_plan:
     with st.expander("🏎️ Autoflower Speed Run (Fastest)", expanded=True):
         st.info(f"**Target:** {target_oz} oz in ~75 Days")
         c1, c2 = st.columns(2)
+        
         rec_w = math.ceil((req_watts)/50)*50
         rec_area = math.ceil(req_sqft * 1.0)
         dim = math.ceil(math.sqrt(rec_area))
-        plant_c = math.ceil(rec_area / 2)
+        plant_c = math.ceil(rec_area / 2) # 2sqft per auto
         
         c1.write(f"**Tent:** {dim}x{dim}x5+")
-        c1.write(f"**Light:** {rec_w}W LED")
-        c1.write(f"**Plants:** {plant_c} Autos")
-        c1.write(f"**Pots:** 3 Gallon")
-        c2.write("**Medium:** Coco Coir")
-        c2.write("**Tech:** LST Only")
+        c1.write(f"**Light:** {rec_w}W LED (20/4 Schedule)")
+        c1.write(f"**Plants:** {plant_c} Autoflowers")
+        c1.write(f"**Pots:** 3 Gallon Fabric")
+        
+        c2.write("**Medium:** Coco Coir (High freq fertigation)")
+        c2.write("**Training:** LST only (No topping)")
         c2.write("**Env:** 78°F / 50% RH")
+        c2.write("**Timeline:** Seed to Harvest 70-80 days")
 
     # --- RECIPE 2: PHOTO STANDARD ---
     with st.expander("⚖️ Photoperiod Standard (Easiest)", expanded=True):
         st.info(f"**Target:** {target_oz} oz in ~110 Days")
         c1, c2 = st.columns(2)
+        
         rec_w = math.ceil((req_watts)/50)*50
         rec_area = math.ceil(req_sqft * 1.1)
         dim = math.ceil(math.sqrt(rec_area))
-        plant_c = math.ceil(rec_area / 4)
+        plant_c = math.ceil(rec_area / 4) # 4sqft per plant
         if plant_c < 1: plant_c = 1
         
         c1.write(f"**Tent:** {dim}x{dim}x6.5+")
-        c1.write(f"**Light:** {rec_w}W LED")
+        c1.write(f"**Light:** {rec_w}W LED (18/6 -> 12/12)")
         c1.write(f"**Plants:** {plant_c} Photos")
-        c1.write(f"**Pots:** 5 Gallon")
-        c2.write("**Medium:** Organic Soil")
-        c2.write("**Tech:** Topping + Trellis")
-        c2.write("**Env:** 75°F / 50% RH")
+        c1.write(f"**Pots:** 5-7 Gallon Soil")
+        
+        c2.write("**Medium:** Organic Soil (Water only)")
+        c2.write("**Training:** Topping + Trellis")
+        c2.write("**Env:** 75°F / 45-55% RH")
+        c2.write("**Timeline:** 4w Veg + 9w Flower")
 
     # --- RECIPE 3: SCROG MASTER ---
     with st.expander("👑 SCROG Master (Max Yield)", expanded=True):
         st.info(f"**Target:** {target_oz} oz in ~130 Days")
         c1, c2 = st.columns(2)
+        
+        # Scrog is highly efficient space-wise but needs time
         rec_w = math.ceil((req_watts)/50)*50
-        rec_area = math.ceil(req_sqft * 0.9)
+        rec_area = math.ceil(req_sqft * 0.9) # Efficient
         dim = math.ceil(math.sqrt(rec_area))
-        plant_c = math.ceil(rec_area / 6)
+        plant_c = math.ceil(rec_area / 6) # 6sqft per plant (Large)
         if plant_c < 1: plant_c = 1
         
         c1.write(f"**Tent:** {dim}x{dim}x6.5+")
         c1.write(f"**Light:** {rec_w}W LED + CO2")
         c1.write(f"**Plants:** {plant_c} Photos")
-        c1.write(f"**Pots:** 10+ Gallon")
+        c1.write(f"**Pots:** 10+ Gallon or DWC")
+        
         c2.write("**Medium:** DWC or Living Soil")
-        c2.write("**Tech:** Double Scrog")
-        c2.write("**Env:** 82°F / 60% RH")
+        c2.write("**Training:** Double Scrog Net + Lollipopping")
+        c2.write("**Env:** 82°F / 60% RH (VPD focus)")
+        c2.write("**Timeline:** 8w Veg + 9w Flower")
